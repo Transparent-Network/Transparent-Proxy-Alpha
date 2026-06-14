@@ -1,0 +1,304 @@
+/* ============================================================
+ * Transparent Browser — UI styling
+ * Modern, dark, Chrome-inspired browser chrome.
+ * ============================================================ */
+:root {
+  --bg: #0b0e14;
+  --chrome: #161b26;
+  --chrome-2: #1d2433;
+  --toolbar: #11151f;
+  --tab: #1d2433;
+  --tab-active: #11151f;
+  --tab-hover: #232c3d;
+  --border: #2a3346;
+  --text: #e6e9f0;
+  --text-dim: #8b95a8;
+  --accent: #5b8cff;
+  --accent-2: #7c5cff;
+  --danger: #ff5c7c;
+  --ok: #46d1a2;
+  --radius: 10px;
+  --speed: 0.18s;
+  font-synthesis: none;
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI",
+    "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+#app { display: flex; flex-direction: column; height: 100vh; }
+
+/* ---------- SVG icon defaults ---------- */
+svg {
+  width: 18px; height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ============================================================
+ * Chrome (tab strip + toolbar)
+ * ============================================================ */
+#chrome {
+  background: linear-gradient(180deg, var(--chrome), var(--chrome-2));
+  border-bottom: 1px solid var(--border);
+  user-select: none;
+  flex: none;
+}
+
+/* ---------- Tab strip ---------- */
+#tabstrip {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  padding: 8px 8px 0;
+  min-height: 44px;
+}
+#tabs {
+  display: flex;
+  gap: 4px;
+  flex: 1;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+#tabs::-webkit-scrollbar { display: none; }
+
+.tab {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 120px;
+  max-width: 220px;
+  height: 36px;
+  padding: 0 8px 0 12px;
+  background: var(--tab);
+  border-radius: 10px 10px 0 0;
+  cursor: pointer;
+  position: relative;
+  transition: background var(--speed);
+  flex: 0 1 200px;
+}
+.tab:hover { background: var(--tab-hover); }
+.tab.active {
+  background: var(--tab-active);
+}
+.tab.active::after {
+  content: "";
+  position: absolute;
+  left: 10px; right: 10px; top: 0;
+  height: 2px; border-radius: 2px;
+  background: linear-gradient(90deg, var(--accent), var(--accent-2));
+}
+.tab-favicon { display: flex; flex: none; color: var(--text-dim); }
+.tab-favicon svg { width: 14px; height: 14px; }
+.tab.loading .tab-favicon svg {
+  animation: spin 0.8s linear infinite;
+  color: var(--accent);
+}
+.tab-title {
+  flex: 1;
+  font-size: 12.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text);
+}
+.tab-close {
+  flex: none;
+  display: grid; place-items: center;
+  width: 20px; height: 20px;
+  border: none; background: transparent;
+  color: var(--text-dim);
+  border-radius: 6px;
+  cursor: pointer;
+  opacity: 0;
+  transition: all var(--speed);
+}
+.tab:hover .tab-close, .tab.active .tab-close { opacity: 1; }
+.tab-close:hover { background: var(--danger); color: #fff; }
+.tab-close svg { width: 12px; height: 12px; }
+
+/* ---------- Buttons ---------- */
+.icon-btn {
+  display: grid; place-items: center;
+  width: 34px; height: 34px;
+  border: none; background: transparent;
+  color: var(--text-dim);
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all var(--speed);
+  flex: none;
+}
+.icon-btn:hover:not(:disabled) { background: var(--chrome-2); color: var(--text); }
+.icon-btn:active:not(:disabled) { transform: scale(0.92); }
+.icon-btn:disabled { opacity: 0.35; cursor: default; }
+#newTab { width: 30px; height: 30px; margin-bottom: 3px; }
+#bookmark.active { color: #ffcf5b; }
+#bookmark.active svg { fill: #ffcf5b; }
+
+/* ---------- Toolbar ---------- */
+#toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+}
+.nav-group { display: flex; gap: 2px; }
+
+#omnibox {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 12px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 19px;
+  transition: border-color var(--speed), box-shadow var(--speed);
+}
+#omnibox:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(91, 140, 255, 0.18);
+}
+#omnibox-icon { display: flex; color: var(--text-dim); flex: none; }
+#omnibox-icon.spin svg { animation: spin 0.8s linear infinite; color: var(--accent); }
+#address {
+  flex: 1;
+  border: none; background: transparent;
+  color: var(--text);
+  font-size: 14px;
+  outline: none;
+}
+#address::placeholder { color: var(--text-dim); }
+.inline-btn {
+  display: grid; place-items: center;
+  width: 22px; height: 22px;
+  border: none; background: transparent;
+  color: var(--text-dim);
+  border-radius: 50%;
+  cursor: pointer; flex: none;
+}
+.inline-btn:hover { background: var(--chrome-2); color: var(--text); }
+.inline-btn svg { width: 13px; height: 13px; }
+
+/* ---------- Progress bar ---------- */
+#progress { height: 2px; background: transparent; flex: none; overflow: hidden; }
+#progress.active { background: rgba(255,255,255,0.04); }
+#progress-bar {
+  height: 100%;
+  width: 0;
+  background: linear-gradient(90deg, var(--accent), var(--accent-2));
+  transition: width 0.25s ease;
+}
+
+/* ============================================================
+ * Viewport / frames
+ * ============================================================ */
+#viewport {
+  flex: 1;
+  position: relative;
+  background: var(--bg);
+}
+.frame-wrap {
+  position: absolute;
+  inset: 0;
+  display: none;
+}
+.frame-wrap.active { display: block; }
+.frame {
+  width: 100%; height: 100%;
+  border: none;
+  background: #fff;
+  display: none;
+}
+.frame-wrap.has-frame .frame { display: block; }
+.frame-wrap.has-frame .newtab { display: none; }
+
+/* ============================================================
+ * New-tab / home page
+ * ============================================================ */
+.newtab {
+  position: absolute; inset: 0;
+  display: grid; place-items: center;
+  background:
+    radial-gradient(1200px 600px at 50% -10%, rgba(124, 92, 255, 0.18), transparent 60%),
+    radial-gradient(900px 500px at 80% 110%, rgba(91, 140, 255, 0.15), transparent 60%),
+    var(--bg);
+  overflow: auto;
+}
+.newtab-inner {
+  width: min(640px, 90vw);
+  text-align: center;
+  padding: 40px 0;
+}
+.brand { display: flex; flex-direction: column; align-items: center; gap: 14px; margin-bottom: 34px; }
+.logo {
+  width: 64px; height: 64px;
+  display: grid; place-items: center;
+  border-radius: 18px;
+  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  box-shadow: 0 12px 40px rgba(91,140,255,0.35);
+}
+.logo svg { width: 36px; height: 36px; stroke: #fff; }
+.brand h1 { margin: 0; font-size: 30px; font-weight: 700; letter-spacing: -0.5px; }
+.brand h1 span { background: linear-gradient(90deg, var(--accent), var(--accent-2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+
+.newtab-search {
+  display: flex; align-items: center; gap: 10px;
+  height: 52px; padding: 0 18px;
+  background: var(--chrome-2);
+  border: 1px solid var(--border);
+  border-radius: 26px;
+  transition: border-color var(--speed), box-shadow var(--speed);
+}
+.newtab-search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 4px rgba(91,140,255,0.18); }
+.s-icon { color: var(--text-dim); flex: none; }
+.newtab-input { flex: 1; border: none; background: transparent; color: var(--text); font-size: 15px; outline: none; }
+.newtab-input::placeholder { color: var(--text-dim); }
+
+.shortcuts {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 14px;
+  margin-top: 34px;
+}
+.shortcut {
+  display: flex; flex-direction: column; align-items: center; gap: 8px;
+  background: transparent; border: none; cursor: pointer;
+  color: var(--text-dim);
+  transition: transform var(--speed);
+}
+.shortcut:hover { transform: translateY(-3px); color: var(--text); }
+.shortcut-icon {
+  width: 48px; height: 48px;
+  display: grid; place-items: center;
+  border-radius: 14px;
+  background: var(--c, var(--accent));
+  color: #fff; font-weight: 700; font-size: 20px;
+  box-shadow: 0 6px 18px rgba(0,0,0,0.35);
+}
+.shortcut-name { font-size: 12px; }
+
+.status-line { margin-top: 34px; font-size: 12.5px; color: var(--text-dim); }
+
+/* ============================================================
+ * Animations & responsive
+ * ============================================================ */
+@keyframes spin { to { transform: rotate(360deg); } }
+
+@media (max-width: 640px) {
+  .shortcuts { grid-template-columns: repeat(3, 1fr); }
+  .tab { min-width: 44px; }
+  .tab-title { display: none; }
+  #home, #fullscreen { display: none; }
+}

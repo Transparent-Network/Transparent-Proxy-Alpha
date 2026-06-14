@@ -1,0 +1,22 @@
+{
+  "name": "transparent-browser",
+  "version": "1.0.0",
+  "description": "Transparent Browser - a tab-based, browser-style web proxy built on the Ultraviolet engine.",
+  "type": "module",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node server/index.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "@mercuryworkshop/bare-mux": "^2.1.9",
+    "@mercuryworkshop/epoxy-transport": "^3.0.1",
+    "@mercuryworkshop/wisp-js": "^0.4.1",
+    "@titaniumnetwork-dev/ultraviolet": "^3.2.10",
+    "compression": "^1.7.4",
+    "express": "^4.19.2"
+  }
+}
