@@ -1,471 +1,539 @@
-import { connectSW, encodeUrl } from '/js/register-sw.js';
+/**
+ * Transparent Browser v2 — メインアプリ
+ * UV + ScramJet デュアルエンジン、タブ付きブラウザ UI
+ */
+import { initBrowser } from '/js/register-sw.js';
 
-/* ============================================================
- * Transparent Browser - front-end controller
- * ============================================================ */
+// ══════════════════════════════════════════════════════════════
+// 定数 / ユーティリティ
+// ══════════════════════════════════════════════════════════════
 
-const SEARCH_ENGINE = 'https://www.google.com/search?q=%s';
+const SEARCH_ENGINES = {
+  google:  'https://www.google.com/search?q=',
+  yahoo:   'https://search.yahoo.co.jp/search?p=',
+  ddg:     'https://duckduckgo.com/?q=',
+  bing:    'https://www.bing.com/search?q=',
+};
 
-const SHORTCUTS = [
-  { name: 'Google', url: 'https://www.google.com', color: '#4285F4' },
-  { name: 'YouTube', url: 'https://www.youtube.com', color: '#FF0000' },
-  { name: 'Wikipedia', url: 'https://www.wikipedia.org', color: '#000' },
-  { name: 'Reddit', url: 'https://www.reddit.com', color: '#FF4500' },
-  { name: 'GitHub', url: 'https://github.com', color: '#24292e' },
-  { name: 'X', url: 'https://x.com', color: '#000' },
-];
+function resolveInput(raw, engine = 'google') {
+  const s = raw.trim();
+  if (!s) return null;
+  if (/^https?:\/\//i.test(s)) return s;
+  if (/^[a-zA-Z0-9-]+(\.[a-zA-Z]{2,})(\/.*)?$/.test(s)) return `https://${s}`;
+  return (SEARCH_ENGINES[engine] ?? SEARCH_ENGINES.google) + encodeURIComponent(s);
+}
 
-/* ---------- DOM refs ---------- */
-const $ = (id) => document.getElementById(id);
-const tabsEl = $('tabs');
-const viewportEl = $('viewport');
-const addressEl = $('address');
-const omniboxForm = $('omnibox');
-const omniIcon = $('omnibox-icon');
-const clearAddrBtn = $('clear-addr');
-const backBtn = $('back');
-const fwdBtn = $('forward');
-const reloadBtn = $('reload');
-const homeBtn = $('home');
-const bookmarkBtn = $('bookmark');
-const fullscreenBtn = $('fullscreen');
-const newTabBtn = $('newTab');
-const progressBar = $('progress-bar');
-const progressWrap = $('progress');
-const newtabTpl = $('newtab-template');
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, c =>
+    ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+}
 
-/* ---------- State ---------- */
-let swReady = false;
-let swError = null;
-const tabs = new Map(); // id -> tab
-let activeId = null;
-let tabSeq = 0;
+// localStorage ラッパー
+const store = {
+  get: (k, def = null) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : def; } catch { return def; } },
+  set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+};
 
-const bookmarks = loadBookmarks();
+// ══════════════════════════════════════════════════════════════
+// グローバル状態
+// ══════════════════════════════════════════════════════════════
 
-/* ============================================================
- * Service-worker bootstrap
- * ============================================================ */
-connectSW()
-  .then(() => {
-    swReady = true;
-    setAllStatus('準備完了 — URLを入力してください');
-    // If the active tab had a pending navigation, run it.
-    const t = activeTab();
-    if (t && t.pending) {
-      const url = t.pending;
-      t.pending = null;
-      navigate(url);
-    }
-  })
-  .catch((err) => {
-    swError = err;
-    console.error(err);
-    setAllStatus('エンジンの初期化に失敗しました: ' + err.message);
-  });
+let scramjetController = null;
+let activeEngine       = store.get('engine', 'scramjet'); // 'scramjet' | 'uv'
+let searchEngine       = store.get('searchEngine', 'google');
 
-/* ============================================================
- * Tab model
- * ============================================================ */
-function createTab(initialUrl = null) {
-  const id = 'tab-' + ++tabSeq;
+const tabs    = new Map();   // id → Tab
+let activeId  = null;
+let tabSeq    = 0;
 
-  // Tab button
-  const tabBtn = document.createElement('div');
-  tabBtn.className = 'tab';
-  tabBtn.dataset.id = id;
-  tabBtn.setAttribute('role', 'tab');
-  tabBtn.innerHTML = `
-    <span class="tab-favicon"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/></svg></span>
-    <span class="tab-title">新しいタブ</span>
-    <button class="tab-close" title="閉じる" aria-label="タブを閉じる">
-      <svg viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>
-    </button>`;
-  tabsEl.appendChild(tabBtn);
+// ══════════════════════════════════════════════════════════════
+// DOM refs
+// ══════════════════════════════════════════════════════════════
 
-  // Frame container
-  const frameWrap = document.createElement('div');
-  frameWrap.className = 'frame-wrap';
-  frameWrap.dataset.id = id;
+const $tabList    = document.getElementById('tab-list');
+const $newTab     = document.getElementById('btn-new-tab');
+const $btnBack    = document.getElementById('btn-back');
+const $btnFwd     = document.getElementById('btn-fwd');
+const $btnReload  = document.getElementById('btn-reload');
+const $btnHome    = document.getElementById('btn-home');
+const $omni       = document.getElementById('omnibox');
+const $lock       = document.getElementById('lock');
+const $content    = document.getElementById('content');
+const $home       = document.getElementById('home');
+const $homeInput  = document.getElementById('home-input');
+const $statusBar  = document.getElementById('status-bar');
+const $engineBadge= document.getElementById('engine-badge');
 
-  const iframe = document.createElement('iframe');
-  iframe.className = 'frame';
-  iframe.setAttribute('allow', 'fullscreen; clipboard-read; clipboard-write');
-  frameWrap.appendChild(iframe);
+// ══════════════════════════════════════════════════════════════
+// Tab クラス
+// ══════════════════════════════════════════════════════════════
 
-  // New-tab/home content
-  const newtab = newtabTpl.content.firstElementChild.cloneNode(true);
-  frameWrap.appendChild(newtab);
-  wireNewtab(newtab, id);
-
-  viewportEl.appendChild(frameWrap);
-
-  const tab = {
-    id,
-    tabBtn,
-    frameWrap,
-    iframe,
-    newtab,
-    title: '新しいタブ',
-    url: null,
-    history: [],
-    histIndex: -1,
-    loading: false,
-    pending: null,
-    showingHome: true,
-  };
-  tabs.set(id, tab);
-
-  tabBtn.addEventListener('click', (e) => {
-    if (e.target.closest('.tab-close')) return;
-    activateTab(id);
-  });
-  tabBtn.querySelector('.tab-close').addEventListener('click', (e) => {
-    e.stopPropagation();
-    closeTab(id);
-  });
-
-  iframe.addEventListener('load', () => onFrameLoad(tab));
-
-  activateTab(id);
-
-  if (initialUrl) {
-    if (swReady) navigate(initialUrl);
-    else tab.pending = initialUrl;
+class Tab {
+  constructor(id) {
+    this.id      = id;
+    this.url     = '';       // 現在表示中の実URL
+    this.title   = 'New Tab';
+    this.favicon = '';
+    this.loading = false;
+    this.history = [];
+    this.histIdx = -1;
+    this.iframe  = this._createIframe();
+    this.sjFrame = null;     // ScramjetFrame (ScramJet エンジン時)
+    $content.appendChild(this.iframe);
   }
+
+  _createIframe() {
+    const f = document.createElement('iframe');
+    f.className = 'tab-frame';
+    f.setAttribute('sandbox', [
+      'allow-forms','allow-modals','allow-orientation-lock',
+      'allow-pointer-lock','allow-popups','allow-presentation',
+      'allow-same-origin','allow-scripts','allow-downloads',
+    ].join(' '));
+    f.setAttribute('allow', 'autoplay; fullscreen; clipboard-write');
+    f.setAttribute('aria-hidden', 'true');
+    f.addEventListener('load', () => this._onLoad());
+    return f;
+  }
+
+  _onLoad() {
+    this.loading = false;
+    // UV: タイトル取得を試みる
+    try {
+      const title = this.iframe.contentDocument?.title;
+      if (title) this.title = title;
+    } catch { /* cross-origin */ }
+    renderTabBar();
+    if (this.id === activeId) updateNavUI();
+  }
+
+  navigate(url) {
+    if (!url) return;
+    this.url     = url;
+    this.loading = true;
+    this.title   = '読み込み中...';
+    this.history = this.history.slice(0, this.histIdx + 1);
+    this.history.push(url);
+    this.histIdx = this.history.length - 1;
+    this._load(url);
+    if (this.id === activeId) {
+      $omni.value = url;
+      $home.classList.remove('visible');
+      updateLock(url);
+      updateNavUI();
+    }
+    renderTabBar();
+  }
+
+  _load(url) {
+    if (activeEngine === 'scramjet') {
+      if (!scramjetController) {
+        setStatus('ScramJet エンジンを初期化中です。しばらくお待ちください...', 5000);
+        this.pendingUrl = url;
+        return;
+      }
+      if (!this.sjFrame) {
+        this.sjFrame = scramjetController.createFrame(this.iframe);
+      }
+      this.sjFrame.go(url);
+    } else {
+      // UV
+      const encoded = __uv$config.encodeUrl(url);
+      this.iframe.src = `/service/${encoded}`;
+    }
+  }
+
+  back() {
+    if (this.histIdx <= 0) return;
+    this.histIdx--;
+    const url = this.history[this.histIdx];
+    this.url  = url;
+    if (this.sjFrame && activeEngine === 'scramjet') {
+      try { this.sjFrame.back(); } catch { this._load(url); }
+    } else {
+      try { this.iframe.contentWindow?.history.back(); } catch { this._load(url); }
+    }
+    if (this.id === activeId) { $omni.value = url; updateNavUI(); }
+  }
+
+  forward() {
+    if (this.histIdx >= this.history.length - 1) return;
+    this.histIdx++;
+    const url = this.history[this.histIdx];
+    this.url  = url;
+    if (this.sjFrame && activeEngine === 'scramjet') {
+      try { this.sjFrame.forward(); } catch { this._load(url); }
+    } else {
+      try { this.iframe.contentWindow?.history.forward(); } catch { this._load(url); }
+    }
+    if (this.id === activeId) { $omni.value = url; updateNavUI(); }
+  }
+
+  reload() {
+    if (!this.url) return;
+    this.loading = true;
+    if (this.sjFrame && activeEngine === 'scramjet') {
+      try { this.sjFrame.reload(); } catch { this._load(this.url); }
+    } else {
+      try { this.iframe.contentWindow?.location.reload(); } catch { this._load(this.url); }
+    }
+  }
+
+  destroy() {
+    this.iframe.remove();
+    tabs.delete(this.id);
+  }
+
+  activate() {
+    this.iframe.classList.add('active');
+    this.iframe.removeAttribute('aria-hidden');
+  }
+
+  deactivate() {
+    this.iframe.classList.remove('active');
+    this.iframe.setAttribute('aria-hidden', 'true');
+  }
+
+  get canBack()    { return this.histIdx > 0; }
+  get canForward() { return this.histIdx < this.history.length - 1; }
+}
+
+// ══════════════════════════════════════════════════════════════
+// タブ管理
+// ══════════════════════════════════════════════════════════════
+
+function newTab(url = '') {
+  const id  = ++tabSeq;
+  const tab = new Tab(id);
+  tabs.set(id, tab);
+  activateTab(id);
+  if (url) tab.navigate(url);
+  renderTabBar();
   return tab;
 }
 
-function wireNewtab(newtab, id) {
-  const form = newtab.querySelector('.newtab-search');
-  const input = newtab.querySelector('.newtab-input');
-  form.addEventListener('submit', (e) => {
-    e.preventDefault();
-    const v = input.value.trim();
-    if (v) {
-      activateTab(id);
-      navigate(v);
-    }
-  });
-  const sc = newtab.querySelector('[data-shortcuts]');
-  SHORTCUTS.forEach((s) => {
-    const a = document.createElement('button');
-    a.className = 'shortcut';
-    a.innerHTML = `
-      <span class="shortcut-icon" style="--c:${s.color}">${s.name[0]}</span>
-      <span class="shortcut-name">${s.name}</span>`;
-    a.addEventListener('click', () => {
-      activateTab(id);
-      navigate(s.url);
-    });
-    sc.appendChild(a);
-  });
+function closeTab(id) {
+  const tab = tabs.get(id);
+  if (!tab) return;
+  tab.destroy();
+  if (tabs.size === 0) { newTab(); return; }
+  if (activeId === id) {
+    const ids = [...tabs.keys()];
+    activateTab(ids[ids.length - 1]);
+  }
+  renderTabBar();
 }
 
 function activateTab(id) {
-  if (activeId === id) return;
-  if (activeId && tabs.has(activeId)) {
-    const prev = tabs.get(activeId);
-    prev.tabBtn.classList.remove('active');
-    prev.frameWrap.classList.remove('active');
-  }
+  const prev = tabs.get(activeId);
+  if (prev) prev.deactivate();
   activeId = id;
-  const t = tabs.get(id);
-  t.tabBtn.classList.add('active');
-  t.frameWrap.classList.add('active');
-  syncToolbar();
+  const tab = tabs.get(id);
+  if (!tab) return;
+  tab.activate();
+  $omni.value = tab.url;
+  document.title = tab.title || 'New Tab';
+  updateLock(tab.url);
+  updateNavUI();
+  if (!tab.url) $home.classList.add('visible');
+  else          $home.classList.remove('visible');
+  renderTabBar();
 }
 
-function closeTab(id) {
-  const t = tabs.get(id);
-  if (!t) return;
-  t.tabBtn.remove();
-  t.frameWrap.remove();
-  tabs.delete(id);
+// ══════════════════════════════════════════════════════════════
+// タブバーレンダリング
+// ══════════════════════════════════════════════════════════════
 
-  if (activeId === id) {
-    activeId = null;
-    const remaining = [...tabs.keys()];
-    if (remaining.length) activateTab(remaining[remaining.length - 1]);
-    else createTab();
-  }
+function renderTabBar() {
+  $tabList.innerHTML = '';
+  tabs.forEach((tab, id) => {
+    const el = document.createElement('div');
+    el.className = `tab${id === activeId ? ' active' : ''}${tab.loading ? ' loading' : ''}`;
+    el.dataset.id = id;
+
+    const icon = tab.favicon
+      ? `<img class="tab-favicon" src="${esc(tab.favicon)}" alt="" onerror="this.style.display='none'">`
+      : `<span class="tab-icon">${esc(tab.title[0] || 'T')}</span>`;
+
+    el.innerHTML = `
+      ${icon}
+      <span class="tab-title">${esc(tab.title)}</span>
+      ${tab.loading ? '<span class="tab-spinner"></span>' : ''}
+      <button class="tab-close" data-id="${id}" title="閉じる">
+        <svg viewBox="0 0 10 10"><line x1="1" y1="1" x2="9" y2="9"/><line x1="9" y1="1" x2="1" y2="9"/></svg>
+      </button>`;
+
+    el.addEventListener('click', e => {
+      if (e.target.closest('.tab-close')) return;
+      activateTab(id);
+    });
+    $tabList.appendChild(el);
+  });
 }
 
-function activeTab() {
-  return activeId ? tabs.get(activeId) : null;
+// ══════════════════════════════════════════════════════════════
+// アドレスバー / UI 更新
+// ══════════════════════════════════════════════════════════════
+
+function updateNavUI() {
+  const tab = tabs.get(activeId);
+  if (!tab) return;
+  $btnBack.disabled   = !tab.canBack;
+  $btnFwd.disabled    = !tab.canForward;
+  document.title      = tab.title || 'New Tab';
 }
 
-/* ============================================================
- * Navigation
- * ============================================================ */
-function normalizeInput(raw) {
-  let v = raw.trim();
-  if (!v) return null;
-
-  // Looks like a URL?
-  const hasScheme = /^[a-zA-Z][a-zA-Z\d+\-.]*:\/\//.test(v);
-  if (hasScheme) return v;
-
-  // domain-like (contains a dot, no spaces) -> treat as URL
-  const looksDomain = /^[^\s]+\.[^\s]{2,}([/?#].*)?$/.test(v) && !v.includes(' ');
-  if (looksDomain) return 'https://' + v;
-
-  // otherwise search
-  return SEARCH_ENGINE.replace('%s', encodeURIComponent(v));
+function updateLock(url) {
+  const secure = url.startsWith('https://');
+  $lock.className = secure ? 'secure' : url ? 'insecure' : '';
+  $lock.title     = secure ? 'セキュア接続' : url ? '非セキュア接続' : '';
 }
+
+function setStatus(msg, ms = 2500) {
+  $statusBar.textContent = msg;
+  if (ms > 0) setTimeout(() => { if ($statusBar.textContent === msg) $statusBar.textContent = ''; }, ms);
+}
+
+// ══════════════════════════════════════════════════════════════
+// ナビゲーション
+// ══════════════════════════════════════════════════════════════
 
 function navigate(raw) {
-  const t = activeTab();
-  if (!t) return;
-
-  const url = normalizeInput(raw);
+  const url = resolveInput(raw, searchEngine);
   if (!url) return;
+  const tab = tabs.get(activeId);
+  if (tab) tab.navigate(url);
+}
 
-  if (!swReady) {
-    t.pending = url;
-    setStatus(t, swError ? 'エラー: ' + swError.message : 'エンジン初期化を待機中…');
+// ══════════════════════════════════════════════════════════════
+// エンジン切り替え
+// ══════════════════════════════════════════════════════════════
+
+function switchEngine(engine) {
+  activeEngine = engine;
+  store.set('engine', engine);
+  $engineBadge.textContent = engine === 'scramjet' ? 'ScramJet' : 'UV';
+  $engineBadge.className   = `engine-badge ${engine}`;
+  setStatus(`エンジン切り替え: ${engine.toUpperCase()}`);
+  // 全タブのsjFrameをリセット (エンジン変更時は再ロードが必要)
+  tabs.forEach(tab => { tab.sjFrame = null; });
+}
+
+// ══════════════════════════════════════════════════════════════
+// ブックマーク
+// ══════════════════════════════════════════════════════════════
+
+function getBookmarks() { return store.get('bookmarks', []); }
+function saveBookmarks(bms) { store.set('bookmarks', bms); }
+
+function addBookmark() {
+  const tab = tabs.get(activeId);
+  if (!tab?.url) return;
+  const bms = getBookmarks();
+  if (bms.find(b => b.url === tab.url)) { setStatus('すでにブックマーク済みです'); return; }
+  bms.push({ id: Date.now(), title: tab.title || tab.url, url: tab.url });
+  saveBookmarks(bms);
+  setStatus('ブックマーク追加 ★');
+  renderBookmarkPanel();
+}
+
+function renderBookmarkPanel() {
+  const list = document.getElementById('bookmark-list');
+  const bms  = getBookmarks();
+  if (!bms.length) {
+    list.innerHTML = '<div class="empty">ブックマークはありません</div>';
     return;
   }
+  list.innerHTML = bms.map(b => `
+    <div class="bm-item" data-url="${esc(b.url)}">
+      <div class="bm-icon">${esc((b.title[0] || 'B').toUpperCase())}</div>
+      <div class="bm-info">
+        <div class="bm-title">${esc(b.title)}</div>
+        <div class="bm-url">${esc(b.url)}</div>
+      </div>
+      <button class="bm-remove" data-id="${b.id}">✕</button>
+    </div>`).join('');
 
-  // record history (truncate forward entries)
-  t.history = t.history.slice(0, t.histIndex + 1);
-  t.history.push(url);
-  t.histIndex = t.history.length - 1;
-  t.url = url;
-
-  loadIntoFrame(t, url);
-  addressEl.value = url;
+  list.querySelectorAll('.bm-item').forEach(el => {
+    el.addEventListener('click', e => {
+      if (e.target.closest('.bm-remove')) return;
+      navigate(el.dataset.url);
+      closePanel('bookmark-panel');
+    });
+  });
+  list.querySelectorAll('.bm-remove').forEach(btn => {
+    btn.addEventListener('click', e => {
+      e.stopPropagation();
+      const bms2 = getBookmarks().filter(b => String(b.id) !== btn.dataset.id);
+      saveBookmarks(bms2);
+      renderBookmarkPanel();
+    });
+  });
 }
 
-function loadIntoFrame(t, url) {
-  startLoading(t);
-  t.showingHome = false;
-  t.frameWrap.classList.add('has-frame');
-  t.iframe.src = encodeUrl(url);
+// ══════════════════════════════════════════════════════════════
+// パネル
+// ══════════════════════════════════════════════════════════════
+
+function openPanel(id) {
+  closeAllPanels();
+  document.getElementById(id).classList.add('open');
+  document.getElementById('overlay').classList.add('open');
+  if (id === 'bookmark-panel') renderBookmarkPanel();
+  if (id === 'settings-panel') syncSettings();
 }
 
-function reloadCurrent() {
-  const t = activeTab();
-  if (!t || !t.url) return;
-  loadIntoFrame(t, t.url);
+function closePanel(id) {
+  document.getElementById(id).classList.remove('open');
+  document.getElementById('overlay').classList.remove('open');
 }
 
-function goBack() {
-  const t = activeTab();
-  if (!t || t.histIndex <= 0) return;
-  t.histIndex--;
-  t.url = t.history[t.histIndex];
-  loadIntoFrame(t, t.url);
-  addressEl.value = t.url;
-  syncToolbar();
+function closeAllPanels() {
+  document.querySelectorAll('.panel').forEach(p => p.classList.remove('open'));
+  document.getElementById('overlay').classList.remove('open');
 }
 
-function goForward() {
-  const t = activeTab();
-  if (!t || t.histIndex >= t.history.length - 1) return;
-  t.histIndex++;
-  t.url = t.history[t.histIndex];
-  loadIntoFrame(t, t.url);
-  addressEl.value = t.url;
-  syncToolbar();
+function syncSettings() {
+  document.getElementById('sel-engine').value = activeEngine;
+  document.getElementById('sel-search').value = searchEngine;
 }
 
-function goHome() {
-  const t = activeTab();
-  if (!t) return;
-  t.showingHome = true;
-  t.url = null;
-  t.frameWrap.classList.remove('has-frame');
-  t.iframe.removeAttribute('src');
-  setTabTitle(t, '新しいタブ');
-  addressEl.value = '';
-  syncToolbar();
+// ══════════════════════════════════════════════════════════════
+// ホーム画面 クイックアクセス
+// ══════════════════════════════════════════════════════════════
+
+const QUICK_LINKS = [
+  { label: 'Google',    url: 'https://www.google.com',           icon: 'G', color: '#4285f4' },
+  { label: 'YouTube',   url: 'https://www.youtube.com',          icon: 'Y', color: '#ff0000' },
+  { label: 'Wikipedia', url: 'https://ja.wikipedia.org',         icon: 'W', color: '#636466' },
+  { label: 'GitHub',    url: 'https://github.com',               icon: '<>', color: '#333'   },
+  { label: 'Reddit',    url: 'https://www.reddit.com',           icon: 'R', color: '#ff4500' },
+  { label: 'Twitter/X', url: 'https://twitter.com',              icon: 'X', color: '#000'   },
+  { label: 'Twitch',    url: 'https://www.twitch.tv',            icon: 'T', color: '#9146ff' },
+  { label: 'Yahoo! JP', url: 'https://www.yahoo.co.jp',          icon: 'Y!', color: '#720e9e'},
+];
+
+function renderQuickLinks() {
+  const grid = document.getElementById('quick-grid');
+  grid.innerHTML = QUICK_LINKS.map(l => `
+    <button class="quick-item" data-url="${esc(l.url)}" title="${esc(l.label)}">
+      <span class="quick-icon" style="--c:${l.color}">${esc(l.icon)}</span>
+      <span class="quick-label">${esc(l.label)}</span>
+    </button>`).join('');
+  grid.querySelectorAll('.quick-item').forEach(el => {
+    el.addEventListener('click', () => navigate(el.dataset.url));
+  });
 }
 
-/* ============================================================
- * Frame load handling
- * ============================================================ */
-function onFrameLoad(t) {
-  stopLoading(t);
-  if (t.showingHome) return;
+// ══════════════════════════════════════════════════════════════
+// イベントバインド
+// ══════════════════════════════════════════════════════════════
 
-  // Try to read the proxied page's real title/url (same-origin via SW)
-  try {
-    const doc = t.iframe.contentDocument;
-    const win = t.iframe.contentWindow;
-    if (doc && doc.title) setTabTitle(t, doc.title);
+function bindEvents() {
+  // タブ操作
+  $newTab.addEventListener('click', () => newTab());
+  $tabList.addEventListener('click', e => {
+    const btn = e.target.closest('.tab-close');
+    if (btn) { e.stopPropagation(); closeTab(Number(btn.dataset.id)); }
+  });
 
-    if (win && win.__uv$location) {
-      const real = win.__uv$location.href;
-      if (real) {
-        t.url = real;
-        if (activeId === t.id) addressEl.value = real;
-        // keep history's current entry in sync
-        if (t.histIndex >= 0) t.history[t.histIndex] = real;
-      }
+  // ナビゲーション
+  $btnBack.addEventListener('click',   () => tabs.get(activeId)?.back());
+  $btnFwd.addEventListener('click',    () => tabs.get(activeId)?.forward());
+  $btnReload.addEventListener('click', () => tabs.get(activeId)?.reload());
+  $btnHome.addEventListener('click',   () => {
+    const tab = tabs.get(activeId);
+    if (tab) { tab.url = ''; $home.classList.add('visible'); $omni.value = ''; }
+  });
+
+  // アドレスバー
+  $omni.addEventListener('focus', () => $omni.select());
+  $omni.addEventListener('keydown', e => { if (e.key === 'Enter') { navigate($omni.value); $omni.blur(); } });
+  document.getElementById('btn-go').addEventListener('click', () => navigate($omni.value));
+
+  // ホーム検索
+  $homeInput.addEventListener('keydown', e => { if (e.key === 'Enter') navigate($homeInput.value); });
+  document.getElementById('btn-home-go').addEventListener('click', () => navigate($homeInput.value));
+
+  // ツールバーボタン
+  document.getElementById('btn-bookmark-add').addEventListener('click', addBookmark);
+  document.getElementById('btn-bookmarks').addEventListener('click',    () => openPanel('bookmark-panel'));
+  document.getElementById('btn-settings').addEventListener('click',     () => openPanel('settings-panel'));
+
+  // パネル閉じ
+  document.getElementById('overlay').addEventListener('click', closeAllPanels);
+  document.querySelectorAll('.panel-close').forEach(btn =>
+    btn.addEventListener('click', () => closeAllPanels()));
+
+  // 設定
+  document.getElementById('sel-engine').addEventListener('change', e => {
+    switchEngine(e.target.value);
+  });
+  document.getElementById('sel-search').addEventListener('change', e => {
+    searchEngine = e.target.value;
+    store.set('searchEngine', searchEngine);
+  });
+
+  // キーボードショートカット
+  document.addEventListener('keydown', e => {
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && e.key === 't')     { e.preventDefault(); newTab(); }
+    if (mod && e.key === 'w')     { e.preventDefault(); closeTab(activeId); }
+    if (mod && e.key === 'l')     { e.preventDefault(); $omni.focus(); $omni.select(); }
+    if (mod && e.key === 'r')     { e.preventDefault(); tabs.get(activeId)?.reload(); }
+    if (e.altKey && e.key === 'ArrowLeft')  { tabs.get(activeId)?.back(); }
+    if (e.altKey && e.key === 'ArrowRight') { tabs.get(activeId)?.forward(); }
+
+    // Ctrl+1〜9 でタブ切り替え
+    if (mod && e.key >= '1' && e.key <= '9') {
+      const idx = Number(e.key) - 1;
+      const ids = [...tabs.keys()];
+      if (ids[idx] !== undefined) { e.preventDefault(); activateTab(ids[idx]); }
     }
-    // watch for in-frame title changes
-    if (doc) {
-      const titleEl = doc.querySelector('title');
-      if (titleEl && t._titleObserver !== titleEl) {
-        t._titleObserver = titleEl;
-        const obs = new win.MutationObserver(() => {
-          if (doc.title) setTabTitle(t, doc.title);
-        });
-        obs.observe(titleEl, { childList: true });
-      }
-    }
-  } catch {
-    /* cross-origin guard; ignore */
-  }
-  syncToolbar();
+  });
+
+  // UV設定を window にロード (UV SW 用)
+  loadUVConfig();
 }
 
-/* ============================================================
- * Toolbar / UI sync
- * ============================================================ */
-function syncToolbar() {
-  const t = activeTab();
-  if (!t) return;
-  backBtn.disabled = t.histIndex <= 0;
-  fwdBtn.disabled = t.histIndex >= t.history.length - 1;
-  addressEl.value = t.showingHome ? '' : t.url || '';
-  clearAddrBtn.hidden = !addressEl.value;
-  updateBookmarkState(t);
-  setOmniIcon(t.loading ? 'loading' : 'search');
-}
-
-function setTabTitle(t, title) {
-  t.title = title;
-  t.tabBtn.querySelector('.tab-title').textContent = title;
-  t.tabBtn.title = title;
-  if (activeId === t.id) document.title = title + ' — Transparent Browser';
-}
-
-function setOmniIcon(state) {
-  omniIcon.classList.toggle('spin', state === 'loading');
-}
-
-function startLoading(t) {
-  t.loading = true;
-  t.tabBtn.classList.add('loading');
-  if (activeId === t.id) {
-    progressWrap.classList.add('active');
-    progressBar.style.width = '15%';
-    setTimeout(() => {
-      if (t.loading) progressBar.style.width = '70%';
-    }, 250);
-    setOmniIcon('loading');
+function loadUVConfig() {
+  if (typeof __uv$config === 'undefined') {
+    const s = document.createElement('script');
+    s.src = '/uv/uv.config.js';
+    document.head.appendChild(s);
   }
 }
 
-function stopLoading(t) {
-  t.loading = false;
-  t.tabBtn.classList.remove('loading');
-  if (activeId === t.id) {
-    progressBar.style.width = '100%';
-    setTimeout(() => {
-      progressWrap.classList.remove('active');
-      progressBar.style.width = '0%';
-    }, 250);
-    setOmniIcon('search');
-  }
-}
+// ══════════════════════════════════════════════════════════════
+// 起動
+// ══════════════════════════════════════════════════════════════
 
-function setStatus(t, msg) {
-  const el = t.newtab.querySelector('[data-status]');
-  if (el) el.textContent = msg;
-}
-function setAllStatus(msg) {
-  tabs.forEach((t) => setStatus(t, msg));
-}
+async function main() {
+  bindEvents();
+  renderQuickLinks();
+  switchEngine(activeEngine); // バッジ初期化
 
-/* ============================================================
- * Bookmarks
- * ============================================================ */
-function loadBookmarks() {
+  setStatus('初期化中...', 0);
+
   try {
-    return JSON.parse(localStorage.getItem('tb:bookmarks') || '[]');
-  } catch {
-    return [];
+    const { transport, controller } = await initBrowser();
+    scramjetController = controller;
+    setStatus(`起動完了 — トランスポート: ${transport || '不明'}`, 3000);
+    // 保留中のナビゲーションを再開
+    tabs.forEach(tab => {
+      if (tab.pendingUrl) {
+        const url = tab.pendingUrl;
+        tab.pendingUrl = null;
+        tab.navigate(url);
+      }
+    });
+  } catch (err) {
+    console.error('[Boot] 初期化エラー:', err);
+    setStatus('⚠ 初期化失敗 — 一部機能が制限されます', 6000);
   }
-}
-function saveBookmarks() {
-  localStorage.setItem('tb:bookmarks', JSON.stringify(bookmarks));
-}
-function isBookmarked(url) {
-  return bookmarks.some((b) => b.url === url);
-}
-function updateBookmarkState(t) {
-  const on = t.url && isBookmarked(t.url);
-  bookmarkBtn.classList.toggle('active', !!on);
-}
-function toggleBookmark() {
-  const t = activeTab();
-  if (!t || !t.url) return;
-  const idx = bookmarks.findIndex((b) => b.url === t.url);
-  if (idx >= 0) bookmarks.splice(idx, 1);
-  else bookmarks.push({ url: t.url, title: t.title });
-  saveBookmarks();
-  updateBookmarkState(t);
+
+  // 最初のタブを作成
+  newTab();
 }
 
-/* ============================================================
- * Events
- * ============================================================ */
-omniboxForm.addEventListener('submit', (e) => {
-  e.preventDefault();
-  const v = addressEl.value.trim();
-  if (v) navigate(v);
-  addressEl.blur();
-});
-addressEl.addEventListener('input', () => {
-  clearAddrBtn.hidden = !addressEl.value;
-});
-addressEl.addEventListener('focus', () => addressEl.select());
-clearAddrBtn.addEventListener('click', () => {
-  addressEl.value = '';
-  clearAddrBtn.hidden = true;
-  addressEl.focus();
-});
-
-backBtn.addEventListener('click', goBack);
-fwdBtn.addEventListener('click', goForward);
-reloadBtn.addEventListener('click', reloadCurrent);
-homeBtn.addEventListener('click', goHome);
-bookmarkBtn.addEventListener('click', toggleBookmark);
-newTabBtn.addEventListener('click', () => createTab());
-
-fullscreenBtn.addEventListener('click', () => {
-  if (!document.fullscreenElement) document.documentElement.requestFullscreen?.();
-  else document.exitFullscreen?.();
-});
-
-/* Keyboard shortcuts */
-document.addEventListener('keydown', (e) => {
-  const meta = e.ctrlKey || e.metaKey;
-  if (meta && e.key.toLowerCase() === 't') {
-    e.preventDefault();
-    createTab();
-  } else if (meta && e.key.toLowerCase() === 'w') {
-    e.preventDefault();
-    if (activeId) closeTab(activeId);
-  } else if (meta && e.key.toLowerCase() === 'r') {
-    e.preventDefault();
-    reloadCurrent();
-  } else if (meta && e.key.toLowerCase() === 'l') {
-    e.preventDefault();
-    addressEl.focus();
-  } else if (e.altKey && e.key === 'ArrowLeft') {
-    e.preventDefault();
-    goBack();
-  } else if (e.altKey && e.key === 'ArrowRight') {
-    e.preventDefault();
-    goForward();
-  }
-});
-
-/* ============================================================
- * Init
- * ============================================================ */
-createTab();
+main().catch(console.error);

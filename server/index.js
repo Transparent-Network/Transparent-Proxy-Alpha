@@ -1,78 +1,56 @@
-import { createServer } from 'node:http';
-import { fileURLToPath } from 'node:url';
-import { dirname, join } from 'node:path';
-import express from 'express';
-import compression from 'compression';
-import { server as wisp, logging as wispLogging } from '@mercuryworkshop/wisp-js/server';
+import { createServer } from 'node:http'
+import { fileURLToPath } from 'node:url'
+import { dirname, join } from 'node:path'
+import express from 'express'
+import compression from 'compression'
+import { createBareServer } from '@tomphttp/bare-server-node'
+import { uvPath } from '@titaniumnetwork-dev/ultraviolet'
+import { scramjetPath } from '@mercuryworkshop/scramjet/path'
+import { server as wisp } from '@mercuryworkshop/wisp-js/server'
 
-// Verbose wisp logging for diagnostics
-try {
-  wispLogging.set_level?.(wispLogging.DEBUG ?? 0);
-} catch {
-  /* noop */
-}
+const __dirname = dirname(fileURLToPath(import.meta.url))
+const ROOT = join(__dirname, '..')
+const PORT = Number(process.env.PORT) || 8080
+const HOST = process.env.HOST || '0.0.0.0'
 
-import { uvPath } from '@titaniumnetwork-dev/ultraviolet';
+const app  = express()
+const bare = createBareServer('/bare/')
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const ROOT = join(__dirname, '..');
+app.disable('x-powered-by')
+app.use(compression())
 
-const PORT = Number(process.env.PORT) || 8080;
-const HOST = process.env.HOST || '0.0.0.0';
+// ── プロキシエンジン静的アセット ──────────────────────────────
+app.use('/uv/',       express.static(uvPath,       { maxAge: '4h' }))
+app.use('/scramjet/', express.static(scramjetPath, { maxAge: '4h' }))
+app.use('/baremux/',  express.static(join(ROOT, 'node_modules/@mercuryworkshop/bare-mux/dist'),         { maxAge: '4h' }))
+app.use('/epoxy/',    express.static(join(ROOT, 'node_modules/@mercuryworkshop/epoxy-transport/dist'),  { maxAge: '4h' }))
+app.use('/baresm/',   express.static(join(ROOT, 'node_modules/@mercuryworkshop/bare-as-module3/dist'),  { maxAge: '4h' }))
 
-const app = express();
-app.disable('x-powered-by');
-app.use(compression());
+// ── アプリ本体 ──────────────────────────────────────────────
+app.use('/', express.static(join(ROOT, 'public'), { extensions: ['html'] }))
+app.use((_, res) => res.status(404).sendFile(join(ROOT, 'public', '404.html')))
 
-// --- Static asset paths for the proxy engine ---------------------------------
-// Ultraviolet engine bundles
-app.use('/uv/', express.static(uvPath, { maxAge: '1h' }));
-// bare-mux transport multiplexer
-app.use(
-  '/baremux/',
-  express.static(
-    join(ROOT, 'node_modules', '@mercuryworkshop', 'bare-mux', 'dist'),
-    { maxAge: '1h' }
-  )
-);
-// epoxy (wisp) client transport
-app.use(
-  '/epoxy/',
-  express.static(
-    join(ROOT, 'node_modules', '@mercuryworkshop', 'epoxy-transport', 'dist'),
-    { maxAge: '1h' }
-  )
-);
+// ── HTTP サーバー (Bare + Wisp) ─────────────────────────────
+const server = createServer()
 
-// --- Our application frontend ------------------------------------------------
-app.use('/', express.static(join(ROOT, 'public'), { extensions: ['html'] }));
-
-// Fallback -> custom 404
-app.use((req, res) => {
-  res.status(404).sendFile(join(ROOT, 'public', '404.html'), (err) => {
-    if (err) res.status(404).send('Not found');
-  });
-});
-
-// --- HTTP server with Wisp websocket transport ------------------------------
-const server = createServer();
-
-server.on('request', (req, res) => app(req, res));
+server.on('request', (req, res) => {
+  if (bare.shouldRoute(req)) { bare.routeRequest(req, res); return }
+  app(req, res)
+})
 
 server.on('upgrade', (req, socket, head) => {
-  if (req.url && req.url.startsWith('/wisp/')) {
-    console.log('[wisp] upgrade', req.url);
-    try {
-      wisp.routeRequest(req, socket, head);
-    } catch (err) {
-      console.error('[wisp] error', err);
-      socket.end();
-    }
+  if (req.url?.startsWith('/wisp/')) {
+    wisp.routeRequest(req, socket, head)
+  } else if (bare.shouldRoute(req)) {
+    bare.routeUpgrade(req, socket, head)
   } else {
-    socket.end();
+    socket.end()
   }
-});
+})
 
 server.listen(PORT, HOST, () => {
-  console.log(`\n  Transparent Browser running at http://${HOST}:${PORT}\n`);
-});
+  console.log(`\n🌐 Transparent Browser v2`)
+  console.log(`   http://localhost:${PORT}`)
+  console.log(`   エンジン: UV + ScramJet`)
+  console.log(`   トランスポート: Bare HTTP + WISP\n`)
+})

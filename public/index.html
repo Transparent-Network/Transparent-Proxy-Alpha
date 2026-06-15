@@ -4,94 +4,148 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Transparent Browser</title>
-  <meta name="description" content="A tab-based browser-style web proxy." />
+  <meta name="description" content="UV + ScramJet デュアルエンジン搭載ブラウザ" />
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="/css/main.css" />
-  <!-- Ultraviolet engine + config (needed on the page to build proxied URLs) -->
+  <!-- Ultraviolet & ScramJet 用のスクリプトは app.js または register-sw.js で読み込むので index.html には uv.bundle.js を読み込む -->
   <script src="/uv/uv.bundle.js"></script>
   <script src="/uv/uv.config.js"></script>
 </head>
 <body>
-  <div id="app">
-    <!-- ===== Browser chrome ===== -->
-    <header id="chrome">
-      <!-- Tab strip -->
-      <div id="tabstrip">
-        <div id="tabs" role="tablist"></div>
-        <button id="newTab" class="icon-btn" title="新しいタブ (Ctrl+T)" aria-label="新しいタブ">
-          <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+  <div id="browser">
+    <!-- ══ タブバー ═════════════════════════════════════════ -->
+    <div id="tab-bar">
+      <div id="tab-list" role="tablist"></div>
+      <button id="btn-new-tab" class="nav-btn" title="新しいタブ (Ctrl+T)" aria-label="新しいタブ">
+        <svg viewBox="0 0 16 16"><path fill="currentColor" d="M7.75 2a.75.75 0 0 1 .75.75V7h4.25a.75.75 0 0 1 0 1.5H8.5v4.25a.75.75 0 0 1-1.5 0V8.5H2.75a.75.75 0 0 1 0-1.5H7V2.75A.75.75 0 0 1 7.75 2Z"/></svg>
+      </button>
+    </div>
+
+    <!-- ══ ナビゲーションバー ══════════════════════════════════ -->
+    <div id="nav-bar">
+      <div class="nav-group">
+        <button class="nav-btn" id="btn-back" title="戻る (Alt+←)" disabled>
+          <svg viewBox="0 0 16 16"><path fill="currentColor" d="M11.03 3.22a.75.75 0 0 1 0 1.06L7.31 8l3.72 3.72a.75.75 0 1 1-1.06 1.06L5.72 8.53a.75.75 0 0 1 0-1.06L9.97 3.22a.75.75 0 0 1 1.06 0Z"/></svg>
+        </button>
+        <button class="nav-btn" id="btn-fwd" title="進む (Alt+→)" disabled>
+          <svg viewBox="0 0 16 16"><path fill="currentColor" d="M4.97 3.22a.75.75 0 0 0 0 1.06L8.69 8 4.97 11.72a.75.75 0 1 0 1.06 1.06l4.25-4.25a.75.75 0 0 0 0-1.06L6.03 3.22a.75.75 0 0 0-1.06 0Z"/></svg>
+        </button>
+        <button class="nav-btn" id="btn-reload" title="再読み込み (Ctrl+R)">
+          <svg viewBox="0 0 16 16"><path fill="currentColor" d="M8 2.5a5.487 5.487 0 0 0-4.131 1.869l1.204 1.204A.25.25 0 0 1 4.896 6H1.25A.25.25 0 0 1 1 5.75V2.104a.25.25 0 0 1 .427-.177l1.38 1.38A7.002 7.002 0 0 1 14.95 7.16a.75.75 0 0 1-1.49.178A5.5 5.5 0 0 0 8 2.5ZM1.705 8.005a.75.75 0 0 1 .834.656 5.501 5.501 0 0 0 9.592 2.97l-1.204-1.204a.25.25 0 0 1 .177-.427h3.646a.25.25 0 0 1 .25.25v3.646a.25.25 0 0 1-.427.177l-1.38-1.38A7.002 7.002 0 0 1 1.05 8.84a.75.75 0 0 1 .656-.834Z"/></svg>
+        </button>
+        <button class="nav-btn" id="btn-home" title="ホーム">
+          <svg viewBox="0 0 16 16"><path fill="currentColor" d="M6.906.664a1.749 1.749 0 0 1 2.187 0l5.25 4.2c.415.332.657.835.657 1.367v7.019A1.75 1.75 0 0 1 13.25 15h-3.5a.75.75 0 0 1-.75-.75V9H7v5.25a.75.75 0 0 1-.75.75h-3.5A1.75 1.75 0 0 1 1 13.25V6.23c0-.531.242-1.034.657-1.366l5.25-4.2Zm1.25 1.171a.25.25 0 0 0-.312 0l-5.25 4.2a.25.25 0 0 0-.094.196v7.019c0 .138.112.25.25.25H5.5V8.25a.75.75 0 0 1 .75-.75h3.5a.75.75 0 0 1 .75.75v5.25h2.75a.25.25 0 0 0 .25-.25V6.23a.25.25 0 0 0-.094-.195Z"/></svg>
         </button>
       </div>
 
-      <!-- Toolbar: nav + address bar -->
-      <div id="toolbar">
-        <div class="nav-group">
-          <button id="back" class="icon-btn" title="戻る (Alt+←)" aria-label="戻る" disabled>
-            <svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg>
-          </button>
-          <button id="forward" class="icon-btn" title="進む (Alt+→)" aria-label="進む" disabled>
-            <svg viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></svg>
-          </button>
-          <button id="reload" class="icon-btn" title="再読み込み (Ctrl+R)" aria-label="再読み込み">
-            <svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
-          </button>
-          <button id="home" class="icon-btn" title="ホーム" aria-label="ホーム">
-            <svg viewBox="0 0 24 24"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg>
-          </button>
-        </div>
-
-        <form id="omnibox" autocomplete="off">
-          <span id="omnibox-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
-          </span>
-          <input
-            id="address"
-            type="text"
-            spellcheck="false"
-            placeholder="検索またはURLを入力"
-            aria-label="アドレスバー"
-          />
-          <button type="button" id="clear-addr" class="inline-btn" title="クリア" aria-label="クリア" hidden>
-            <svg viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>
-          </button>
-        </form>
-
-        <div class="nav-group">
-          <button id="bookmark" class="icon-btn" title="ブックマーク" aria-label="ブックマーク">
-            <svg viewBox="0 0 24 24"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
-          </button>
-          <button id="fullscreen" class="icon-btn" title="全画面" aria-label="全画面">
-            <svg viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
-          </button>
-        </div>
+      <!-- アドレスバー -->
+      <div id="omni-wrap">
+        <span id="lock" title="">
+          <svg id="lock-secure" viewBox="0 0 16 16"><path fill="currentColor" d="M8 0a3.5 3.5 0 0 0-3.5 3.5V5h-1A1.5 1.5 0 0 0 2 6.5v8A1.5 1.5 0 0 0 3.5 16h9a1.5 1.5 0 0 0 1.5-1.5v-8A1.5 1.5 0 0 0 12.5 5h-1V3.5A3.5 3.5 0 0 0 8 0Zm2 5H6V3.5a2 2 0 1 1 4 0V5Z"/></svg>
+          <svg id="lock-warn" viewBox="0 0 16 16"><path fill="currentColor" d="M6.457 1.047c.659-1.234 2.427-1.234 3.086 0l6.082 11.378A1.75 1.75 0 0 1 14.082 15H1.918a1.75 1.75 0 0 1-1.543-2.575Zm1.763.707a.25.25 0 0 0-.44 0L1.698 13.132a.25.25 0 0 0 .22.368h12.164a.25.25 0 0 0 .22-.368Zm.53 3.996v2.5a.75.75 0 0 1-1.5 0v-2.5a.75.75 0 0 1 1.5 0ZM9 11a1 1 0 1 1-2 0 1 1 0 0 1 2 0Z"/></svg>
+        </span>
+        <input id="omnibox" type="text" autocomplete="off" spellcheck="false" placeholder="URLを入力 または 検索..." />
+        <button id="btn-go" title="移動">
+          <svg viewBox="0 0 16 16"><path fill="currentColor" d="M1 7.775V2.75C1 1.784 1.784 1 2.75 1h5.025c.464 0 .91.184 1.238.513l6.25 6.25a1.75 1.75 0 0 1 0 2.474l-5.026 5.026a1.75 1.75 0 0 1-2.474 0l-6.25-6.25A1.752 1.752 0 0 1 1 7.775Zm1.5 0c0 .066.026.13.073.177l6.25 6.25a.25.25 0 0 0 .354 0l5.025-5.025a.25.25 0 0 0 0-.354l-6.25-6.25a.25.25 0 0 0-.177-.073H2.75a.25.25 0 0 0-.25.25ZM6 10a2 2 0 1 1 .001-3.999A2 2 0 0 1 6 10Z"/></svg>
+        </button>
       </div>
-    </header>
 
-    <!-- Loading bar -->
-    <div id="progress"><div id="progress-bar"></div></div>
+      <div class="nav-group">
+        <button class="nav-btn" id="btn-bookmark-add" title="ブックマーク追加">
+          <svg viewBox="0 0 16 16"><path fill="currentColor" d="M3 2.75C3 1.784 3.784 1 4.75 1h6.5c.966 0 1.75.784 1.75 1.75v11.5a.75.75 0 0 1-1.227.579L8 11.722l-3.773 3.107A.75.75 0 0 1 3 14.25Zm1.75-.25a.25.25 0 0 0-.25.25v9.91l3.023-2.489a.75.75 0 0 1 .954 0L11.5 12.41V2.75a.25.25 0 0 0-.25-.25Z"/></svg>
+        </button>
+        <button class="nav-btn" id="btn-bookmarks" title="ブックマーク一覧">
+          <svg viewBox="0 0 16 16"><path fill="currentColor" d="M0 1.75A.75.75 0 0 1 .75 1h4.253c1.227 0 2.317.59 3 1.501A3.743 3.743 0 0 1 11.006 1h4.245a.75.75 0 0 1 .75.75v10.5a.75.75 0 0 1-.75.75h-4.507a2.25 2.25 0 0 0-1.591.659l-.622.621a.75.75 0 0 1-1.06 0l-.622-.621A2.25 2.25 0 0 0 5.258 13H.75a.75.75 0 0 1-.75-.75Zm7.251 10.324.004-5.073-.002-2.253A2.25 2.25 0 0 0 5.003 2.5H1.5v9h3.757a3.75 3.75 0 0 1 1.994.574ZM8.755 4.75l-.004 7.322a3.752 3.752 0 0 1 1.992-.572H14.5v-9h-3.495a2.25 2.25 0 0 0-2.25 2.25Z"/></svg>
+        </button>
+        <button class="nav-btn" id="btn-settings" title="設定">
+          <svg viewBox="0 0 16 16"><path fill="currentColor" d="M8 0a8.2 8.2 0 0 1 .701.031C9.444.095 9.99.645 10.16 1.29l.288 1.107c.018.066.079.158.212.224.231.114.454.243.668.386.123.082.233.09.299.071l1.103-.303c.644-.176 1.392.021 1.82.63.27.385.506.792.704 1.218.315.675.111 1.422-.364 1.891l-.814.806c-.049.048-.098.147-.088.294.016.257.016.515 0 .772-.01.147.038.246.088.294l.814.806c.475.469.679 1.216.364 1.891a7.977 7.977 0 0 1-.704 1.217c-.428.61-1.176.807-1.82.63l-1.102-.302c-.067-.019-.177-.011-.3.071a5.909 5.909 0 0 1-.668.386c-.133.066-.194.158-.211.224l-.29 1.106c-.168.646-.715 1.196-1.458 1.26a8.006 8.006 0 0 1-1.402 0c-.743-.064-1.289-.614-1.458-1.26l-.289-1.106c-.018-.066-.079-.158-.212-.224a5.738 5.738 0 0 1-.668-.386c-.123-.082-.233-.09-.299-.071l-1.103.303c-.644.176-1.392-.021-1.82-.63a8.12 8.12 0 0 1-.704-1.218c-.315-.675-.111-1.422.363-1.891l.815-.806c.05-.048.098-.147.088-.294a6.214 6.214 0 0 1 0-.772c.01-.147-.038-.246-.088-.294l-.815-.806C.635 6.074.43 5.328.746 4.653c.198-.426.435-.833.704-1.218.428-.609 1.176-.806 1.82-.63l1.102.302c.067.019.177.011.3-.071.214-.143.437-.272.668-.386.133-.066.194-.158.211-.224l.29-1.106C6.009.645 6.556.095 7.299.03 7.531.01 7.766 0 8 0Zm-.571 1.525c-.036.003-.108.036-.137.146l-.289 1.105c-.147.561-.549.967-.998 1.189-.173.086-.34.183-.5.29-.417.278-.97.423-1.529.27l-1.103-.303c-.109-.03-.175.016-.195.045-.22.312-.412.644-.573.99-.014.031-.021.11.059.19l.815.806c.411.406.562.957.53 1.456a4.709 4.709 0 0 0 0 .582c.032.499-.119 1.05-.53 1.456l-.815.806c-.081.08-.073.159-.059.19.162.346.353.677.573.989.02.03.085.076.195.046l1.102-.303c.56-.153 1.113-.008 1.53.27.161.107.328.204.501.29.447.222.85.629.997 1.189l.289 1.105c.029.109.101.143.137.146a6.6 6.6 0 0 0 1.142 0c.036-.003.108-.036.137-.146l.289-1.105c.147-.561.549-.967.998-1.189.173-.086.34-.183.5-.29.417-.278.97-.423 1.529-.27l1.103.303c.109.029.175-.016.195-.045.22-.313.411-.644.573-.99.014-.031.021-.11-.059-.19l-.815-.806c-.411-.406-.562-.957-.53-1.456a4.709 4.709 0 0 0 0-.582c-.032-.499.119-1.05.53-1.456l.815-.806c.081-.08.073-.159.059-.19a6.464 6.464 0 0 0-.573-.989c-.02-.03-.085-.076-.195-.046l-1.102.303c-.56.153-1.113.008-1.53-.27a4.44 4.44 0 0 0-.501-.29c-.447-.222-.85-.629-.997-1.189l-.289-1.105c-.029-.11-.101-.143-.137-.146a6.6 6.6 0 0 0-1.142 0ZM8 5.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5Z"/></svg>
+        </button>
+        <div id="engine-badge" class="engine-badge scramjet">ScramJet</div>
+      </div>
+    </div>
 
-    <!-- ===== Viewport (tab frames live here) ===== -->
-    <main id="viewport"></main>
-
-    <!-- ===== New tab / home page ===== -->
-    <template id="newtab-template">
-      <div class="newtab">
-        <div class="newtab-inner">
-          <div class="brand">
-            <div class="logo">
-              <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20"/></svg>
-            </div>
-            <h1>Transparent <span>Browser</span></h1>
+    <!-- ══ コンテンツ ═══════════════════════════════════════ -->
+    <div id="content">
+      <!-- ホーム画面 -->
+      <div id="home" class="visible">
+        <div id="home-inner">
+          <div id="home-logo">
+            <svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <circle cx="32" cy="32" r="28" stroke="url(#lg)" stroke-width="3"/>
+              <ellipse cx="32" cy="32" rx="14" ry="28" stroke="url(#lg)" stroke-width="1.5"/>
+              <line x1="4" y1="32" x2="60" y2="32" stroke="url(#lg)" stroke-width="1.5"/>
+              <line x1="10" y1="18" x2="54" y2="18" stroke="url(#lg)" stroke-width="1"/>
+              <line x1="10" y1="46" x2="54" y2="46" stroke="url(#lg)" stroke-width="1"/>
+              <defs>
+                <linearGradient id="lg" x1="4" y1="4" x2="60" y2="60">
+                  <stop offset="0%" stop-color="#818cf8"/>
+                  <stop offset="100%" stop-color="#c084fc"/>
+                </linearGradient>
+              </defs>
+            </svg>
           </div>
-          <form class="newtab-search">
-            <svg class="s-icon" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
-            <input type="text" class="newtab-input" placeholder="検索またはURLを入力してプロキシ経由で閲覧" spellcheck="false" />
-          </form>
-          <div class="shortcuts" data-shortcuts></div>
-          <p class="status-line" data-status>エンジンを初期化中…</p>
+          <h1>Transparent Browser</h1>
+          <p class="sub">UV + ScramJet デュアルエンジン</p>
+
+          <div id="home-search">
+            <input id="home-input" type="text" placeholder="URLを入力 または キーワードを検索..." autocomplete="off" />
+            <button id="btn-home-go" title="移動">
+              <svg viewBox="0 0 16 16"><path fill="currentColor" d="M1 7.775V2.75C1 1.784 1.784 1 2.75 1h5.025c.464 0 .91.184 1.238.513l6.25 6.25a1.75 1.75 0 0 1 0 2.474l-5.026 5.026a1.75 1.75 0 0 1-2.474 0l-6.25-6.25A1.752 1.752 0 0 1 1 7.775Zm1.5 0c0 .066.026.13.073.177l6.25 6.25a.25.25 0 0 0 .354 0l5.025-5.025a.25.25 0 0 0 0-.354l-6.25-6.25a.25.25 0 0 0-.177-.073H2.75a.25.25 0 0 0-.25.25ZM6 10a2 2 0 1 1 .001-3.999A2 2 0 0 1 6 10Z"/></svg>
+            </button>
+          </div>
+
+          <div id="quick-access">
+            <p class="qa-title">クイックアクセス</p>
+            <div id="quick-grid"></div>
+          </div>
         </div>
       </div>
-    </template>
+    </div>
+
+    <!-- ══ ステータスバー ═══════════════════════════════════════ -->
+    <div id="status-bar-wrap">
+      <span id="status-bar">準備完了 — URLを入力してください</span>
+      <span id="status-ver">v2.0.0 · UV + ScramJet</span>
+    </div>
+  </div>
+
+  <!-- ══ パネル類 ═══════════════════════════════════════════════ -->
+  <div id="overlay"></div>
+
+  <div id="bookmark-panel" class="panel">
+    <div class="panel-hd">
+      <span>ブックマーク</span>
+      <button class="panel-close">✕</button>
+    </div>
+    <div id="bookmark-list"></div>
+  </div>
+
+  <div id="settings-panel" class="panel">
+    <div class="panel-hd">
+      <span>設定</span>
+      <button class="panel-close">✕</button>
+    </div>
+    <div class="settings-body">
+      <label class="setting-row">
+        <span>プロキシエンジン</span>
+        <select id="sel-engine">
+          <option value="scramjet">ScramJet（推奨）</option>
+          <option value="uv">Ultraviolet (UV)</option>
+        </select>
+      </label>
+      <label class="setting-row">
+        <span>検索エンジン</span>
+        <select id="sel-search">
+          <option value="google">Google</option>
+          <option value="yahoo">Yahoo! Japan</option>
+          <option value="ddg">DuckDuckGo</option>
+          <option value="bing">Bing</option>
+        </select>
+      </label>
+      <div class="setting-info">
+        <p>ScramJet — MercuryWorkshop 製の最新プロキシエンジン。<br>UV — 実績あるプロキシエンジン (Ultraviolet)。</p>
+      </div>
+    </div>
   </div>
 
   <script type="module" src="/js/app.js"></script>
